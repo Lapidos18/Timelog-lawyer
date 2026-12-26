@@ -42,10 +42,21 @@ function parseDate(raw: string): string {
 /** Банки, чьи поступления — проценты на остаток и кэшбэк, а не гонорар */
 const BANK_INNS = new Set(['7710140679']) // АО «ТБанк»
 
+const MAX_FILE_BYTES = 10 * 1024 * 1024
+const MAX_ROWS = 10_000
+const MAX_COLUMNS = 128
+
 export async function parseStatement(file: File): Promise<ParsedStatement> {
+  if (!/\.xlsx?$/i.test(file.name)) throw new Error('Выберите выписку Excel (.xlsx или .xls)')
+  if (file.size > MAX_FILE_BYTES) throw new Error('Размер выписки превышает 10 МБ. Выгрузите выписку за меньший период.')
   const XLSX = await import('xlsx')
-  const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' })
+  const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', sheets: 0, sheetRows: MAX_ROWS + 1 })
   const sheet = wb.Sheets[wb.SheetNames[0]]
+  if (!sheet?.['!ref']) throw new Error('В выписке нет данных')
+  const range = XLSX.utils.decode_range(sheet['!fullref'] || sheet['!ref'])
+  if (range.e.r >= MAX_ROWS || range.e.c >= MAX_COLUMNS) {
+    throw new Error('Выписка слишком большая (до 10 000 строк и 128 столбцов). Выгрузите её за меньший период.')
+  }
   const grid = XLSX.utils.sheet_to_json<string[]>(sheet, { header: 1, raw: false, defval: '' })
 
   // Собственный ИНН из шапки: по нему отсеиваются переводы между своими счетами

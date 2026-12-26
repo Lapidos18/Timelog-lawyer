@@ -38,6 +38,8 @@ const dir=require('path').resolve(__dirname,'../supabase/migrations');
  const rejects=async(fn,label)=>{let failed=false;try{await fn()}catch{failed=true}if(!failed)throw Error('Ожидался отказ: '+label)};
  const entry='50000000-0000-4000-8000-000000000001';
  await q('insert into time_entries(id,matter_id,user_id,work_date,duration_min,hourly_rate,description)values($1,$2,$3,$4,60,1000,$5)',[entry,m1,uid,'2026-10-15','Тестовая работа']);
+ await rejects(()=>q('update time_entries set duration_min=1441 where id=$1',[entry]),'длительность более суток');
+ await rejects(()=>q('update time_entries set hourly_rate=-1 where id=$1',[entry]),'отрицательная ставка');
  await q('update time_entries set hourly_rate=1100 where id=$1',[entry]);
  if(Number((await q('select amount from time_entries where id=$1',[entry])).rows[0].amount)!==1100)throw Error('Изменение ставки без причины не пересчитало сумму');
  if(!(await q("select id from audit_log where table_name='time_entries' and row_id=$1 and action='update'",[entry])).rows.length)throw Error('История изменения без причины не сохранилась');

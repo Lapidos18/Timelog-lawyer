@@ -51,7 +51,7 @@ function makeStatement(ops: string[][], opts: { shuffleColumns?: boolean } = {})
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(grid), 'statement_xls')
   const buf: ArrayBuffer = XLSX.write(wb, { type: 'array', bookType: 'xlsx' })
   // В браузере приходит File; парсеру от него нужен только arrayBuffer()
-  return { arrayBuffer: async () => buf } as unknown as File
+  return new File([buf], 'statement.xlsx')
 }
 
 const OPS = [
@@ -110,7 +110,17 @@ describe('разбор банковской выписки', () => {
     const wb = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['какая-то таблица']]), 'Лист1')
     const buf: ArrayBuffer = XLSX.write(wb, { type: 'array', bookType: 'xlsx' })
-    const file = { arrayBuffer: async () => buf } as unknown as File
+    const file = new File([buf], 'statement.xlsx')
     await expect(parseStatement(file)).rejects.toThrow(/выписку/)
+  })
+
+  it('отклоняет слишком большой файл до чтения содержимого', async () => {
+    const file = {name:'statement.xlsx',size:10*1024*1024+1,arrayBuffer:()=>{throw Error('Файл прочитан')}} as unknown as File
+    await expect(parseStatement(file)).rejects.toThrow(/10 МБ/)
+  })
+
+  it('не импортирует частично выписку за пределом строк', async () => {
+    const file = makeStatement(Array.from({length:10001},()=>OPS[0]))
+    await expect(parseStatement(file)).rejects.toThrow(/10 000 строк/)
   })
 })

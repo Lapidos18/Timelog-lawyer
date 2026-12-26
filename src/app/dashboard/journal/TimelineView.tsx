@@ -402,33 +402,40 @@ export default function TimelineView({matterId=''}:{matterId?:string}={}) {
     ev.preventDefault()
     if (!form.matter_id) { toast.error('Выберите дело'); return }
     const dmin = parseInt(form.hours || '0') * 60 + parseInt(form.minutes || '0')
-    if (dmin <= 0) { toast.error('Укажите время'); return }
+    if (!Number.isInteger(dmin) || dmin <= 0) { toast.error('Укажите время'); return }
     if (dmin > 1440) { toast.error('Длительность одной записи не может превышать 24 часа'); return }
     if(!editId && (!rateSuggestion.ready||rateSuggestion.error)){toast.error(rateSuggestion.error||'Дождитесь проверки правил ставок');return}
+    if (!Number.isFinite(effectiveRate(form.hourly_rate)) || effectiveRate(form.hourly_rate) < 0) { toast.error('Укажите корректную ставку'); return }
     setSubmitting(true)
-    const { data: { user } } = await supabase.auth.getUser()
-    const startTime = `${form.start_hour.padStart(2,'0')}:${form.start_minute.padStart(2,'0')}:00`
+    try {
+      const { data: { user }, error: authError } = await supabase.auth.getUser()
+      if (authError || !user) { toast.error('Не удалось проверить вход. Попробуйте снова. Заполненная форма сохранена.'); return }
+      const startTime = `${form.start_hour.padStart(2,'0')}:${form.start_minute.padStart(2,'0')}:00`
 
-    const payload = {
-      matter_id: form.matter_id,
-      user_id: editUserId ?? user!.id,
-      work_date: dateStr,
-      start_time: startTime,
-      duration_min: dmin,
-      hourly_rate: effectiveRate(form.hourly_rate),
-      activity_type: form.activity_type,
-      description: form.description,
-      is_billable: form.is_billable,
-      notes: form.notes || null,
+      const payload = {
+        matter_id: form.matter_id,
+        user_id: editUserId ?? user.id,
+        work_date: dateStr,
+        start_time: startTime,
+        duration_min: dmin,
+        hourly_rate: effectiveRate(form.hourly_rate),
+        activity_type: form.activity_type,
+        description: form.description,
+        is_billable: form.is_billable,
+        notes: form.notes || null,
+      }
+
+      const { error } = await (editId
+        ? supabase.from('time_entries').update(payload).eq('id', editId)
+        : supabase.from('time_entries').insert(payload)).select('id').single()
+
+      if (error) { toast.error('Ошибка: ' + error.message) }
+      else { toast.success(editId ? 'Запись обновлена' : 'Запись добавлена'); resetForm(); loadDay() }
+    } catch {
+      toast.error('Не удалось сохранить запись. Проверьте соединение и попробуйте снова.')
+    } finally {
+      setSubmitting(false)
     }
-
-    const { error } = editId
-      ? await supabase.from('time_entries').update(payload).eq('id', editId)
-      : await supabase.from('time_entries').insert(payload)
-
-    if (error) { toast.error('Ошибка: ' + error.message) }
-    else { toast.success(editId ? 'Запись обновлена' : 'Запись добавлена'); resetForm(); loadDay() }
-    setSubmitting(false)
   }
 
   async function handleDelete() {

@@ -19,15 +19,15 @@ export function formatHours(hours: number) {
 const money = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB' })
 
 function Metrics({ items, compact = false }: {
-  items: { label: string; value: string; highlight?: boolean }[]
+  items: { label: string; value: string; highlight?: boolean; credit?: boolean }[]
   compact?: boolean
 }) {
   return (
     <span className="grid grid-cols-3 gap-2 text-xs tabular-nums">
-      {items.map(({ label, value, highlight }) => (
+      {items.map(({ label, value, highlight, credit }) => (
         <span key={label} className="min-w-0">
           <span className={`block text-navy-400 ${compact ? 'lg:sr-only' : ''}`}>{label}</span>
-          <span className={`block break-words font-medium ${highlight ? 'text-red-400' : 'text-navy-100'}`}>{value}</span>
+          <span className={`block break-words font-medium ${highlight ? 'text-red-400' : credit ? 'text-emerald-400' : 'text-navy-100'}`}>{value}</span>
         </span>
       ))}
     </span>
@@ -66,12 +66,12 @@ export default function MonthlyWork({ current, previous, clientNames, debts }: {
         </select>
       </div>
       {clients.length === 0 ? (
-        <p className="py-2 text-sm text-navy-400">За выбранный месяц записей нет. Текущей задолженности нет.</p>
+        <p className="py-2 text-sm text-navy-400">За выбранный месяц записей нет. Долгов и авансов нет.</p>
       ) : (
         <div aria-hidden="true" className="hidden grid-cols-2 gap-2 py-1 text-xs text-navy-400 lg:grid">
           <span className="pl-6">Доверитель</span>
           <span className="grid grid-cols-3 gap-2">
-            <span>Время за месяц</span><span>Услуги за месяц</span><span>Долг на сегодня</span>
+            <span>Время за месяц</span><span>Услуги за месяц</span><span>Долг / аванс на сегодня</span>
           </span>
         </div>
       )}
@@ -85,7 +85,7 @@ export default function MonthlyWork({ current, previous, clientNames, debts }: {
             <Metrics compact items={[
               { label: 'Время за месяц', value: rows.length ? formatHours(hours) : '—' },
               { label: 'Услуги за месяц', value: rows.length ? money.format(accruedKop / 100) : '—' },
-              { label: 'Долг на сегодня', value: debt ? money.format(debt.debt) : '—', highlight: !!debt },
+              { label: 'Долг / аванс на сегодня', value: debt ? (debt.debt < 0 ? 'Аванс ' : 'Долг ') + money.format(Math.abs(debt.debt)) : '—', highlight: (debt?.debt ?? 0) > 0, credit: (debt?.debt ?? 0) < 0 },
             ]} />
           </summary>
           <div className="mb-2 ml-2 space-y-2 border-l border-navy-700/50 py-1 pl-3">

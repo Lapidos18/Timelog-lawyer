@@ -209,6 +209,20 @@ describe('сохранность незавершённого ввода', () =>
 })
 
 describe('журнал: итоговая ставка не получает надбавку повторно', () => {
+  it('позволяет повторить сохранение после потери сессии', async () => {
+    let tree = render(TableView); await effects(); tree = render(TableView)
+    nodes(tree).find(n => n.type === 'tr' && n.props.onDoubleClick).props.onDoubleClick()
+    tree = render(TableView)
+    const original = runtime.client.auth.getUser
+    runtime.client.auth.getUser = async () => ({data:{user:null},error:{message:'expired'}})
+    await nodes(tree).find(n => n.type === 'form').props.onSubmit({preventDefault(){}})
+    tree = render(TableView)
+    expect(updates).toHaveLength(0)
+    expect(nodes(tree).find(n => n.type === 'button' && n.props.type === 'submit').props.disabled).toBe(false)
+    runtime.client.auth.getUser = original
+    await nodes(tree).find(n => n.type === 'form').props.onSubmit({preventDefault(){}})
+    expect(updates).toHaveLength(1)
+  })
   it('после включения НДФЛ и отмены существующая запись сохраняет прежнюю ставку', async () => {
     let tree = render(TableView); await effects(); tree = render(TableView)
     button(tree, 'Новая запись').props.onClick(); tree = render(TableView)

@@ -1,5 +1,15 @@
 import { FeeTerms, ManualAccrual, isSubscription, subscriptionKop, manualAccrualsKop } from './balance'
 
+export function clientBalance(id: string, billedKop: number, reimbKop: number, paidKop: number) {
+  return {
+    id,
+    billed: billedKop / 100,
+    reimb: reimbKop / 100,
+    paid: paidKop / 100,
+    debt: (billedKop + reimbKop - paidKop) / 100,
+  }
+}
+
 type MoneyRow = { amount: number | string }
 type TimeRow = MoneyRow & {
   matter_id: string

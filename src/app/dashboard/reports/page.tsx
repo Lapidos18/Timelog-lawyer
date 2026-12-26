@@ -17,6 +17,7 @@ import PageHeader from '@/components/PageHeader'
 import EmptyState from '@/components/EmptyState'
 import { useLockedEntries, lockedMessage } from '@/lib/locked-entries'
 import { useMounted } from '@/lib/use-mounted'
+import { totalRecordedHours } from '@/lib/time-duration'
 
 type GroupBy = 'none' | 'client' | 'matter'
 
@@ -202,21 +203,30 @@ export default function ReportsPage() {
     if (!editRow) return
     if (!editForm.matter_id) { toast.error('Выберите дело'); return }
     const dmin = parseInt(editForm.hours || '0') * 60 + parseInt(editForm.minutes || '0')
-    if (dmin <= 0) { toast.error('Укажите время'); return }
+    if (!Number.isInteger(dmin) || dmin <= 0) { toast.error('Укажите время'); return }
+    if (dmin > 1440) { toast.error('Длительность одной записи не может превышать 24 часа'); return }
+    if (!Number.isFinite(parseFloat(editForm.hourly_rate)) || parseFloat(editForm.hourly_rate) < 0) { toast.error('Укажите корректную ставку'); return }
     setEditSaving(true)
-    const { error } = await supabase.from('time_entries').update({
-      matter_id: editForm.matter_id,
-      work_date: editForm.work_date,
-      duration_min: dmin,
-      hourly_rate: parseFloat(editForm.hourly_rate),
-      activity_type: editForm.activity_type,
-      description: editForm.description,
-      is_billable: editForm.is_billable,
-      notes: editForm.notes || null,
-    }).eq('id', editRow.id)
-    if (error) { toast.error('Ошибка: ' + error.message) }
-    else { toast.success('Запись обновлена'); setEditRow(null); runReport() }
-    setEditSaving(false)
+    try {
+      const { data: { user }, error: authError } = await supabase.auth.getUser()
+      if (authError || !user) { toast.error('Не удалось проверить вход. Попробуйте снова.'); return }
+      const { error } = await supabase.from('time_entries').update({
+        matter_id: editForm.matter_id,
+        work_date: editForm.work_date,
+        duration_min: dmin,
+        hourly_rate: parseFloat(editForm.hourly_rate),
+        activity_type: editForm.activity_type,
+        description: editForm.description,
+        is_billable: editForm.is_billable,
+        notes: editForm.notes || null,
+      }).eq('id', editRow.id).select('id').single()
+      if (error) { toast.error('Ошибка: ' + error.message) }
+      else { toast.success('Запись обновлена'); setEditRow(null); runReport() }
+    } catch {
+      toast.error('Не удалось сохранить запись. Проверьте соединение и попробуйте снова.')
+    } finally {
+      setEditSaving(false)
+    }
   }
 
   async function deleteEdit() {
@@ -301,7 +311,7 @@ export default function ReportsPage() {
     }
   }
 
-  const totalHours = rows.reduce((s, r) => s + Number(r.hours), 0)
+  const totalHours = totalRecordedHours(rows)
   const totalBillable = rows.filter(r => r.is_billable).reduce((s, r) => s + Number(r.amount), 0)
   const groups = groupRows(rows, groupBy)
 
@@ -477,7 +487,7 @@ export default function ReportsPage() {
         <div className="space-y-4">
           {groups.map(group => {
             const collapsed = collapsedGroups.has(group.key)
-            const groupHours = group.rows.reduce((s, r) => s + Number(r.hours), 0)
+            const groupHours = totalRecordedHours(group.rows)
             const groupAmount = group.rows.filter(r => r.is_billable).reduce((s, r) => s + Number(r.amount), 0)
 
             return (

@@ -1,6 +1,6 @@
 'use client'
-import { readAllResult } from '@/lib/billing'
-import { dashboardTotals, matterPeriodTotals } from '@/lib/dashboard-totals'
+import { moneyKop, readAllResult } from '@/lib/billing'
+import { clientBalance, dashboardTotals, matterPeriodTotals } from '@/lib/dashboard-totals'
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase'
 import { ReportRow } from '@/types'
@@ -43,6 +43,7 @@ export default function DashboardPage() {
   const [clientBalances, setClientBalances] = useState<ClientDebt[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
+  const [eventsError, setEventsError] = useState(false)
   const [monthlyWork, setMonthlyWork] = useState<{
     current: WorkRow[]; previous: WorkRow[]; clientNames: Record<string, string>
   }>({ current: [], previous: [], clientNames: {} })
@@ -108,19 +109,17 @@ export default function DashboardPage() {
           // события свой и применяется уже здесь, в коде.
           // Пока миграция 017 не выполнена, запрос вернёт ошибку — блок
           // просто не покажется, страница из-за этого падать не должна.
-          supabase
-            .from('court_events')
-            .select('id, kind, title, event_date, event_time, remind_days, done, matters(title, clients(name))')
-            .eq('done', false)
-            .lte('event_date', toISO(new Date(Date.now() + 180 * 86_400_000)))
-            .order('event_date'),
+          readAllResult(supabase, 'court_events', 'id, kind, title, event_date, event_time, remind_days, done, matters(title, clients(name))',
+            q => q.eq('done', false).lte('event_date', toISO(new Date(Date.now() + 180 * 86_400_000)))),
           readAllResult(supabase,'manual_income','amount', q => q.gte('income_date',monthStart).lte('income_date',toISO(new Date()))),
         ])
 
         // Показываем только то, что уже пора видеть: просроченное и события
         // в пределах собственного срока напоминания каждого из них
+        setEventsError(!!eventsRes.error)
         setUpcoming(((eventsRes.data ?? []) as unknown as UpcomingEvent[])
-          .filter(e => daysUntil(e.event_date) <= e.remind_days))
+          .filter(e => daysUntil(e.event_date) <= e.remind_days)
+          .sort((a,b) => a.event_date.localeCompare(b.event_date) || (a.event_time ?? '').localeCompare(b.event_time ?? '')))
 
         const currentEntries = (monthRes.data ?? []).filter(entry => entry.work_date >= monthStart)
         const totals = dashboardTotals(allMattersRes.data ?? [], currentEntries, accrualsRes.data ?? [],
@@ -173,7 +172,7 @@ export default function DashboardPage() {
         const hoursByMatter: Record<string, number> = {}
         for (const r of (allEntries ?? [])) {
           if (r.matter_id && r.is_billable) {
-            hoursByMatter[r.matter_id] = (hoursByMatter[r.matter_id] ?? 0) + Number(r.amount)
+            hoursByMatter[r.matter_id] = (hoursByMatter[r.matter_id] ?? 0) + moneyKop(r.amount)
           }
         }
         const accrByMatter: Record<string, ManualAccrual[]> = {}
@@ -182,45 +181,40 @@ export default function DashboardPage() {
         }
         const billedMap: Record<string, number> = {}
         for (const m of (allMatters ?? [])) {
-          const accrued = matterFeeAccrued(m, hoursByMatter[m.id] ?? 0, today, accrByMatter[m.id])
+          const accrued = moneyKop(matterFeeAccrued(m, (hoursByMatter[m.id] ?? 0) / 100, today, accrByMatter[m.id]))
           if (accrued !== 0) billedMap[m.client_id] = (billedMap[m.client_id] ?? 0) + accrued
         }
 
         const reimbMap: Record<string, number> = {}
         for (const r of (allReimbRes.data ?? [])) {
           const clientId = matterClientMap[r.matter_id]
-          if (clientId) reimbMap[clientId] = (reimbMap[clientId] ?? 0) + Number(r.amount)
+          if (clientId) reimbMap[clientId] = (reimbMap[clientId] ?? 0) + moneyKop(r.amount)
         }
 
         const paidMap: Record<string, number> = {}
         for (const p of (allPayments ?? [])) {
-          paidMap[p.client_id] = (paidMap[p.client_id] ?? 0) + Number(p.amount)
+          paidMap[p.client_id] = (paidMap[p.client_id] ?? 0) + moneyKop(p.amount)
         }
 
         // Считаем по всем доверителям, у кого есть хоть что-то предъявленное:
         // бывает дело только с издержками, без оплачиваемых часов
         const allClientIds = Array.from(
-          new Set(Object.keys(billedMap).concat(Object.keys(reimbMap)))
+          new Set(Object.keys(billedMap).concat(Object.keys(reimbMap), Object.keys(paidMap)))
         )
         const balances = allClientIds
-          .map(clientId => ({
-            id: clientId,
-            billed: billedMap[clientId] ?? 0,
-            reimb: reimbMap[clientId] ?? 0,
-            paid: paidMap[clientId] ?? 0,
-            debt: (billedMap[clientId] ?? 0) + (reimbMap[clientId] ?? 0) - (paidMap[clientId] ?? 0),
-          }))
-          .filter(b => b.debt > 0.01)
+          .map(clientId => clientBalance(clientId, billedMap[clientId] ?? 0, reimbMap[clientId] ?? 0, paidMap[clientId] ?? 0))
+          .filter(b => b.debt !== 0)
 
         setClientBalances(balances)
         // Ошибку любого из запросов показываем явно: иначе Обзор просто
         // рисует нули, и это выглядит как «все данные пропали»
-        setLoadError(!!(monthRes.error || recentRes.error || allEntriesRes.error
+        setLoadError(!!(monthRes.error || mattersRes.error || recentRes.error || allEntriesRes.error
           || allPaymentsRes.error || allClientsRes.error || allMattersRes.error
           || allReimbRes.error || accrualsRes.error || manualMonthRes.error))
       } catch (e) {
         console.error('Dashboard load error:', e)
         setLoadError(true)
+        setEventsError(true)
       } finally {
         setLoading(false)
       }
@@ -254,7 +248,13 @@ export default function DashboardPage() {
           в учёте часов, поэтому он должен попадаться на глаза первым.
           Блока нет, когда ничего не горит: пустая рамка каждый день
           приучает не смотреть в это место. */}
-      {!loading && upcoming.length > 0 && (
+      {!loading && eventsError && (
+        <div className="card mb-5 border-amber-800/40" role="alert">
+          <p className="text-sm text-amber-400 font-medium">Не удалось загрузить сроки и заседания</p>
+          <button onClick={() => window.location.reload()} className="btn-secondary min-h-11 mt-2">Повторить загрузку</button>
+        </div>
+      )}
+      {!loading && !eventsError && upcoming.length > 0 && (
         <div className="card mb-5 md:mb-6 border-amber-800/40">
           <div className="flex items-center justify-between gap-3 mb-3">
             <h2 className="text-sm font-medium text-navy-200 flex items-center gap-2">

@@ -1,7 +1,12 @@
 import { describe, it, expect } from 'vitest'
-import { dashboardTotals, matterPeriodTotals } from './dashboard-totals'
+import { clientBalance, dashboardTotals, matterPeriodTotals } from './dashboard-totals'
 
 describe('Обзор: начисления отдельно от поступлений', () => {
+  it('считает аванс без начислений и долг в одну копейку', () => {
+    expect(clientBalance('advance', 0, 0, 150000).debt).toBe(-1500)
+    expect(clientBalance('debt', 10001, 0, 10000).debt).toBe(0.01)
+    expect(clientBalance('settled', 10000, 200, 10200).debt).toBe(0)
+  })
   it('разделяет по заданиям точную длительность, стоимость часов и начисления за услуги', () => {
     const hourly = { id: 'hourly' }
     const subscription = { id: 'subscription', monthly_fee: 20000, fee_from: '2026-10-01' }

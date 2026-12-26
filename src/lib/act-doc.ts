@@ -110,6 +110,7 @@ const money = (kop: number) =>
 const hoursText = (hundredths: number) => (hundredths / 100).toFixed(2).replace('.', ',')
 
 export interface ActRowIn {
+  duration_min?: number | null
   source_kind?: string
   description?: string
   hours: number
@@ -140,7 +141,8 @@ export interface SpecialistLine {
 export function specialistLines(rows: ActRowIn[]): { lines: SpecialistLine[]; totalHours100: number; totalKop: number } {
   const lines: SpecialistLine[] = []
   const index: Record<string, number> = {}
-  let totalHours100 = 0
+  const minutes: number[] = []
+  let totalMinutes = 0
   let totalKop = 0
   for (const r of rows) {
     const rateKop = Math.round(Number(r.hourly_rate) * 100)
@@ -148,15 +150,17 @@ export function specialistLines(rows: ActRowIn[]): { lines: SpecialistLine[]; to
     if (index[key] === undefined) {
       index[key] = lines.length
       lines.push({ label: 'Адвокат', rateKop, hours100: 0, amountKop: 0 })
+      minutes.push(0)
     }
-    const h = Math.round(Number(r.hours) * 100)
+    const duration = r.duration_min == null ? Math.round(Number(r.hours) * 100) * 0.6 : Number(r.duration_min)
     const a = Math.round(Number(r.amount) * 100)
-    lines[index[key]].hours100 += h
+    minutes[index[key]] += duration
     lines[index[key]].amountKop += a
-    totalHours100 += h
+    totalMinutes += duration
     totalKop += a
   }
-  return { lines, totalHours100, totalKop }
+  lines.forEach((line, i) => { line.hours100 = Math.round(minutes[i] / 60 * 100) })
+  return { lines, totalHours100: Math.round(totalMinutes / 60 * 100), totalKop }
 }
 
 // ── Состав документа ────────────────────────────────────────────────────

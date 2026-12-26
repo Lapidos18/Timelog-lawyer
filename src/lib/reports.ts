@@ -5,6 +5,7 @@ import { escapeHtml } from '@/lib/html'
 import {CabinetSettings,DEFAULT_SETTINGS,cabinetLine,templateText} from '@/lib/cabinet-settings'
 import { agreementLine, agreementRef, specialistLines } from '@/lib/act-doc'
 import toast from 'react-hot-toast'
+import { totalRecordedHours, recordedMinutes } from '@/lib/time-duration'
 
 function formatDate(d: string) {
   return format(new Date(d), 'dd.MM.yyyy', { locale: ru })
@@ -39,14 +40,18 @@ export async function exportToExcel(rows: ReportRow[], title: string) {
     i + 1, formatDate(r.work_date), r.client_name, r.matter_title,
     r.agreement_no ?? '', r.case_no ?? '',
     ACTIVITY_LABELS[r.activity_type], r.description,
-    formatMinutes(r.duration_min), Number(r.hours),
+    formatMinutes(r.duration_min), recordedMinutes(r) / 60,
     Number(r.hourly_rate), Number(r.amount),
     r.is_billable ? 'Да' : 'Нет', r.performed_by, r.notes ?? '',
   ])
-  const totalHours = rows.reduce((s, r) => s + Number(r.hours), 0)
+  const totalHours = totalRecordedHours(rows)
   const totalAmount = rows.filter(r => r.is_billable).reduce((s, r) => s + Number(r.amount), 0)
-  data.push(['','','','','','','','ИТОГО:','',Math.round(totalHours*100)/100,'',totalAmount,'','',''])
+  data.push(['','','','','','','','ИТОГО:','',totalHours,'',totalAmount,'','',''])
   const ws = XLSX.utils.aoa_to_sheet([headers, ...data])
+  for (let row = 1; row <= data.length; row++) {
+    const cell = ws[XLSX.utils.encode_cell({r: row, c: 9})]
+    if (cell) cell.z = '0.00'
+  }
   ws['!cols'] = [
     {wch:4},{wch:12},{wch:28},{wch:30},{wch:14},{wch:16},
     {wch:22},{wch:45},{wch:8},{wch:7},{wch:12},{wch:14},
@@ -79,7 +84,7 @@ export function exportToPDF(
   const fields={client:meta?.clientName,matter:meta?.matterTitle,period:meta?.dateFrom&&meta?.dateTo?formatDate(meta.dateFrom)+' — '+formatDate(meta.dateTo):''}
   const intro=templateText(settings.reportIntro,fields),closing=templateText(settings.reportClosing,fields)
   const billableRows = rows.filter(r => r.is_billable)
-  const totalHours   = billableRows.reduce((s, r) => s + Number(r.hours), 0)
+  const totalHours   = totalRecordedHours(billableRows)
   const totalAmount  = billableRows.reduce((s, r) => s + Number(r.amount), 0)
 
   // Group by executor for "Детализация по специалистам"
@@ -93,7 +98,7 @@ export function exportToPDF(
       <td>${formatDate(r.work_date)}</td>
       <td>${escapeHtml(displayPerformer(r.performed_by))}</td>
       <td>${escapeHtml(r.description || ACTIVITY_LABELS[r.activity_type])}</td>
-      <td class="num">${formatHours(Number(r.hours))}</td>
+      <td class="num">${formatHours(recordedMinutes(r) / 60)}</td>
     </tr>`).join('')
 
   // Детализация по специалистам
@@ -315,7 +320,7 @@ export async function exportToWord(
   const fields={client:meta?.clientName,matter:meta?.matterTitle,period:meta?.dateFrom&&meta?.dateTo?formatDate(meta.dateFrom)+' — '+formatDate(meta.dateTo):''}
   const intro=templateText(settings.reportIntro,fields),closing=templateText(settings.reportClosing,fields)
   const billableRows = rows.filter(r => r.is_billable)
-  const totalHours  = billableRows.reduce((s, r) => s + Number(r.hours), 0)
+  const totalHours  = totalRecordedHours(billableRows)
   const totalAmount = billableRows.reduce((s, r) => s + Number(r.amount), 0)
 
   // Строка = исполнитель + ставка (см. specialistLines): при записях по разным ставкам
@@ -373,7 +378,7 @@ export async function exportToWord(
       cell(formatDate(r.work_date), 1200),
       cell(displayPerformer(r.performed_by), 2200),
       cell(r.description || ACTIVITY_LABELS[r.activity_type], 4800),
-      cell(formatHours(Number(r.hours)), 900, AlignmentType.RIGHT),
+      cell(formatHours(recordedMinutes(r) / 60), 900, AlignmentType.RIGHT),
     ],
   }))
   const servicesTotalRow = new TableRow({

@@ -203,10 +203,8 @@ export default function ReportsPage() {
     if (!editForm.matter_id) { toast.error('Выберите дело'); return }
     const dmin = parseInt(editForm.hours || '0') * 60 + parseInt(editForm.minutes || '0')
     if (dmin <= 0) { toast.error('Укажите время'); return }
-    const changeReason=window.prompt('Причина изменения записи из отчёта:')
-    if(!changeReason?.trim())return
     setEditSaving(true)
-    const { error } = await supabase.from('time_entries').update({change_reason:changeReason.trim(),
+    const { error } = await supabase.from('time_entries').update({
       matter_id: editForm.matter_id,
       work_date: editForm.work_date,
       duration_min: dmin,

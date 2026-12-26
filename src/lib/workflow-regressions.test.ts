@@ -217,10 +217,10 @@ describe('журнал: итоговая ставка не получает на
     nodes(tree).find(n => n.type === 'tr' && n.props.onDoubleClick).props.onDoubleClick()
     tree = render(TableView)
     expect(taxToggle(tree).props.checked).toBe(false)
-    nodes(tree).find(n => n.props.id === 'entry-change-reason').props.onChange({target:{value:'Проверка сохранения ставки'}})
-    tree=render(TableView)
+    expect(nodes(tree).some(n => n.props.id === 'entry-change-reason')).toBe(false)
     await nodes(tree).find(n => n.type === 'form').props.onSubmit({ preventDefault() {} })
     expect(updates[0].payload.hourly_rate).toBe(8824)
+    expect(updates[0].payload).not.toHaveProperty('change_reason')
   })
   it('новая форма после отмены тоже открывается без надбавки', async () => {
     let tree = render(TableView); await effects(); tree = render(TableView)

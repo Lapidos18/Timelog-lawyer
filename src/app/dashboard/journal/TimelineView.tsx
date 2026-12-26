@@ -131,7 +131,6 @@ export default function TimelineView({matterId=''}:{matterId?:string}={}) {
   const [calMonth, setCalMonth] = useState(new Date())
   const [submitting, setSubmitting] = useState(false)
   const [ndfl, setNdfl] = useState(false)
-  const [changeReason,setChangeReason]=useState('')
   const effectiveRate = (base: string) => { const n = parseFloat(base || '0'); return ndfl ? n / 0.85 : n }
 
   // Даты с записями за отображаемый месяц (для подсветки в календаре)
@@ -392,7 +391,7 @@ export default function TimelineView({matterId=''}:{matterId?:string}={}) {
       is_billable: entry.is_billable,
       notes: entry.notes ?? '',
     })
-    setEditId(entry.id);setChangeReason('')
+    setEditId(entry.id)
     setEditUserId(entry.user_id)
     setNdfl(false)
     setShowForm(true)
@@ -406,7 +405,6 @@ export default function TimelineView({matterId=''}:{matterId?:string}={}) {
     if (dmin <= 0) { toast.error('Укажите время'); return }
     if (dmin > 1440) { toast.error('Длительность одной записи не может превышать 24 часа'); return }
     if(!editId && (!rateSuggestion.ready||rateSuggestion.error)){toast.error(rateSuggestion.error||'Дождитесь проверки правил ставок');return}
-    if(editId && !changeReason.trim()){toast.error('Укажите причину изменения записи');return}
     setSubmitting(true)
     const { data: { user } } = await supabase.auth.getUser()
     const startTime = `${form.start_hour.padStart(2,'0')}:${form.start_minute.padStart(2,'0')}:00`
@@ -421,7 +419,6 @@ export default function TimelineView({matterId=''}:{matterId?:string}={}) {
       activity_type: form.activity_type,
       description: form.description,
       is_billable: form.is_billable,
-      ...(editId ? {change_reason:changeReason.trim()} : {}),
       notes: form.notes || null,
     }
 
@@ -556,9 +553,7 @@ export default function TimelineView({matterId=''}:{matterId?:string}={}) {
     const durationMin = d.end - d.start
     // Сразу показываем новое время, не дожидаясь базы; loadDay ниже вернёт правду
     setEntries(prev => prev.map(x => x.id === d.id ? { ...x, start_time: startTime, duration_min: durationMin } : x))
-    const reason=window.prompt('Причина изменения времени записи:')
-    if(!reason?.trim()){loadDay();return}
-    const { error } = await supabase.from('time_entries').update({ start_time: startTime, duration_min: durationMin,change_reason:reason.trim() }).eq('id', d.id)
+    const { error } = await supabase.from('time_entries').update({ start_time: startTime, duration_min: durationMin }).eq('id', d.id)
     if (error) toast.error('Не удалось изменить время: ' + error.message)
     else toast.success(`Время записи: ${minToLabel(d.start)}–${minToLabel(d.end)}`)
     loadDay()
@@ -577,7 +572,7 @@ export default function TimelineView({matterId=''}:{matterId?:string}={}) {
 
 
   // Esc закрывает форму записи — см. src/lib/form-keys.ts
-  const guardForm = useFormGuard(showForm, {form,ndfl,changeReason})
+  const guardForm = useFormGuard(showForm, {form,ndfl})
   const closeForm = () => !submitting && guardForm(resetForm)
   useEscapeKey(showForm, closeForm)
 
@@ -708,7 +703,7 @@ export default function TimelineView({matterId=''}:{matterId?:string}={}) {
       <Modal open={showForm} onClose={closeForm}
         title={editId ? 'Редактировать запись' : `Новая запись — ${format(date, 'd MMMM yyyy', { locale: ru })}`} wide>
           <form onKeyDown={submitOnCtrlEnter} onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-4 gap-3">
-        {editId && <div className="mb-4 md:col-span-4"><label className="label" htmlFor="timeline-change-reason">Причина изменения</label><input id="timeline-change-reason" className="input min-h-11" value={changeReason} onChange={e=>setChangeReason(e.target.value)} required/><ChangeHistory table="time_entries" rowId={editId}/></div>}
+        {editId && <div className="mb-4 md:col-span-4"><ChangeHistory table="time_entries" rowId={editId}/></div>}
             <div className="md:col-span-2">
               <label className="label">Дело *</label>
               <select className="select" required value={form.matter_id}

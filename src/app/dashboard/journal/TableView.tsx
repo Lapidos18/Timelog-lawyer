@@ -78,7 +78,6 @@ export default function TableView() {
   const [loadError, setLoadError] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [ndfl, setNdfl] = useState(false)
-  const [changeReason,setChangeReason]=useState('')
   const [showTemplates, setShowTemplates] = useState(false)
   const [profiles, setProfiles] = useState<Profile[]>([])
   const [selectedUserId, setSelectedUserId] = useState<string>('')
@@ -292,7 +291,7 @@ export default function TableView() {
       is_billable: e.is_billable,
       notes: e.notes ?? '',
     })
-    setEditId(e.id);setChangeReason('')
+    setEditId(e.id)
     setSelectedUserId(e.user_id)
     setShowForm(true)
     window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -305,7 +304,6 @@ export default function TableView() {
     if (dmin <= 0) { toast.error('Укажите время'); return }
     if (dmin > 1440) { toast.error('Длительность одной записи не может превышать 24 часа'); return }
     if(!editId && (!rateSuggestion.ready||rateSuggestion.error)){toast.error(rateSuggestion.error||'Дождитесь проверки правил ставок');return}
-    if(editId && !changeReason.trim()){toast.error('Укажите причину изменения записи');return}
     setSubmitting(true)
     const { data: { user } } = await supabase.auth.getUser()
     const payload = {
@@ -318,7 +316,6 @@ export default function TableView() {
       description: form.description,
       is_billable: form.is_billable,
       notes: form.notes || null,
-      ...(editId ? {change_reason:changeReason.trim()} : {}),
     }
     const { error } = editId
       ? await supabase.from('time_entries').update(payload).eq('id', editId)
@@ -343,7 +340,7 @@ export default function TableView() {
 
 
   // Esc закрывает форму записи — см. src/lib/form-keys.ts
-  const guardForm = useFormGuard(showForm, {form,ndfl,selectedUserId,changeReason})
+  const guardForm = useFormGuard(showForm, {form,ndfl,selectedUserId})
   const closeForm = () => !submitting && guardForm(resetForm)
   useEscapeKey(showForm, closeForm)
 
@@ -418,7 +415,7 @@ export default function TableView() {
         title={editId ? 'Редактировать запись' : 'Новая запись'} wide>
 
           <form onKeyDown={submitOnCtrlEnter} onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-4">
-        {editId && <div className="mb-4 md:col-span-3"><label className="label" htmlFor="entry-change-reason">Причина изменения</label><input id="entry-change-reason" className="input min-h-11" value={changeReason} onChange={e=>setChangeReason(e.target.value)} required/><ChangeHistory table="time_entries" rowId={editId}/></div>}
+        {editId && <div className="mb-4 md:col-span-3"><ChangeHistory table="time_entries" rowId={editId}/></div>}
             <div className="md:col-span-1">
               <label className="label">Дело *</label>
               <select className="select" value={form.matter_id}
